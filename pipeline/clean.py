@@ -41,8 +41,12 @@ NUMBER_COLUMNS = [
     "aggregate_total", "number_of_bids", "amendment_no", "procurement_count",
 ]
 
+REQUIRED_COLUMNS = ["id", "vendor_name", "department", "contract_date", "total_value"]
 
-# Cleaning functions 
+VENDOR_SUFFIXES = r"(\s+(INCORPORATED|INC|LIMITED|LIMITEE|LTD|LTEE|CORPORATION|CORP|COMPANY|CO|LLC|LLP|ULC|LP))+$"
+
+
+# ---------- Cleaning functions ----------
 
 # Read the CSV and turn '-' placeholders into real missing values
 def load_data(path):
@@ -98,6 +102,55 @@ def latest_version(df):
     return contracts
 
 
+# Make one clean vendor name so spelling variants count as the same vendor
+def standardize_vendors(df):
+    df["vendor_clean"] = (
+        df["vendor_name"].str.upper()
+        .str.normalize("NFKD").str.encode("ascii", "ignore").str.decode("ascii")
+        .str.replace("&", " AND ", regex=False)
+        .str.replace(r"[^\w\s]", " ", regex=True)
+        .str.replace(r"\s+", " ", regex=True)
+        .str.strip()
+        .str.replace(r"\bJOINT VENTURE\b", "JV", regex=True)
+        .str.replace(VENDOR_SUFFIXES, "", regex=True)
+        .str.strip()
+    )
+    before = df["vendor_name"].nunique()
+    after = df["vendor_clean"].nunique()
+    print(f"Vendors: {before:,} spellings -> {after:,} after cleaning")
+    return df
+
+
+# Federal fiscal year runs Apr 1 - Mar 31, e.g. 2023-05-10 -> "2023-24"
+def add_fiscal_year(df):
+    year = df["contract_date"].dt.year
+    month = df["contract_date"].dt.month
+    start_year = year.where(month >= 4, year - 1)
+    df["fiscal_year"] = start_year.astype(str) + "-" + (start_year + 1).astype(str).str[-2:]
+    return df
+
+
+# Columns the business questions need: sole-sourcing, growth after award, red flags
+def add_flags(df):
+    df["is_sole_source"] = df["solicitation_procedure"].isin(
+        ["Non-Competitive", "Advance Contract Award Notice"]
+    )
+    df["value_growth"] = df["total_value"] - df["original_value"]
+    df["growth_pct"] = (df["value_growth"] / df["original_value"]).where(df["original_value"] > 0)
+    df["negative_total"] = df["total_value"] < 0
+    return df
+
+
+# Rows missing a required field are set aside instead of loaded
+def split_rejects(df):
+    missing = df[REQUIRED_COLUMNS].isna().any(axis=1)
+    rejects = df[missing]
+    good = df[~missing]
+    print(f"Rejected {len(rejects):,} rows missing a required field")
+    return good, rejects
+
+
+# ---------- Run (only when this file is run directly) ----------
 if __name__ == "__main__":
     df = load_data(PATH)
     df = drop_columns(df)
@@ -105,12 +158,7 @@ if __name__ == "__main__":
     df = clean_dates(df)
     df = clean_numbers(df)
     contracts = latest_version(df)
-
-    # Vendor name check 
-    print(f"Unique vendor names (raw): {contracts['vendor_name'].nunique():,}")
-
-    simple = contracts["vendor_name"].str.upper().str.strip()
-    print(f"Unique after uppercase + trim: {simple.nunique():,}")
-
-    print(contracts[contracts["vendor_name"].str.contains("IBM", case=False, na=False)]
-          ["vendor_name"].value_counts().head(15))
+    contracts = standardize_vendors(contracts)
+    contracts = add_fiscal_year(contracts)
+    contracts = add_flags(contracts)
+    contracts, rejects = split_rejects(contracts)
