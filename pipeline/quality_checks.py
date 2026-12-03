@@ -1,11 +1,10 @@
-from clean import (load_data, drop_columns, rename_columns, clean_dates,
-                   clean_numbers, fill_missing_ids, latest_version, standardize_vendors,
-                   add_fiscal_year, add_flags, split_rejects,
-                   PATH, REQUIRED_COLUMNS)
+from clean import clean_file, PATH, REQUIRED_COLUMNS
+
+MIN_ROW_RATIO = 0.90  # fail if a new file has under 90% of the last load's contracts
 
 
 # Run every check; stop the pipeline if any fail
-def run_checks(contracts):
+def run_checks(contracts, last_count=None):
     results = []
 
     # 1. The file actually has data
@@ -29,6 +28,12 @@ def run_checks(contracts):
     neg_share = contracts["negative_total"].mean()
     results.append(("few_negative_totals", neg_share < 0.001, f"{neg_share:.3%} negative"))
 
+    # 6. Row count didn't suddenly drop compared with the last successful load
+    if last_count:
+        ratio = n / last_count
+        results.append(("row_count_stable", ratio >= MIN_ROW_RATIO,
+                        f"{n:,} vs {last_count:,} last run ({ratio:.0%})"))
+
     # Print every result, then stop if anything failed
     for name, passed, detail in results:
         status = "PASS" if passed else "FAIL"
@@ -40,15 +45,5 @@ def run_checks(contracts):
 
 
 if __name__ == "__main__":
-    df = load_data(PATH)
-    df = drop_columns(df)
-    df = rename_columns(df)
-    df = clean_dates(df)
-    df = clean_numbers(df)
-    df = fill_missing_ids(df)
-    contracts = latest_version(df)
-    contracts = standardize_vendors(contracts)
-    contracts = add_fiscal_year(contracts)
-    contracts = add_flags(contracts)
-    contracts, rejects = split_rejects(contracts)
+    contracts, rejects, rows_read = clean_file(PATH)
     run_checks(contracts)

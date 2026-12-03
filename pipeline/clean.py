@@ -159,9 +159,10 @@ def split_rejects(df):
     return good, rejects
 
 
-# ---------- Run (only when this file is run directly) ----------
-if __name__ == "__main__":
-    df = load_data(PATH)
+# Run every cleaning step on one file, in order
+def clean_file(path):
+    df = load_data(path)
+    rows_read = len(df)
     df = drop_columns(df)
     df = rename_columns(df)
     df = clean_dates(df)
@@ -172,3 +173,9 @@ if __name__ == "__main__":
     contracts = add_fiscal_year(contracts)
     contracts = add_flags(contracts)
     contracts, rejects = split_rejects(contracts)
+    return contracts, rejects, rows_read
+
+
+# ---------- Run (only when this file is run directly) ----------
+if __name__ == "__main__":
+    contracts, rejects, rows_read = clean_file(PATH)

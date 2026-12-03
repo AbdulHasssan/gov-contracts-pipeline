@@ -82,22 +82,10 @@ def load_contracts(engine, contracts):
 
 # ---------- Run (only when this file is run directly) ----------
 if __name__ == "__main__":
-    from clean import (load_data, drop_columns, rename_columns, clean_dates,
-                       clean_numbers, fill_missing_ids, latest_version, standardize_vendors,
-                       add_fiscal_year, add_flags, split_rejects, PATH)
+    from clean import clean_file, PATH
     from quality_checks import run_checks
 
-    df = load_data(PATH)
-    df = drop_columns(df)
-    df = rename_columns(df)
-    df = clean_dates(df)
-    df = clean_numbers(df)
-    df = fill_missing_ids(df)
-    contracts = latest_version(df)
-    contracts = standardize_vendors(contracts)
-    contracts = add_fiscal_year(contracts)
-    contracts = add_flags(contracts)
-    contracts, rejects = split_rejects(contracts)
+    contracts, rejects, rows_read = clean_file(PATH)
     run_checks(contracts)
 
     engine = get_engine()
