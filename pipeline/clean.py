@@ -41,7 +41,7 @@ NUMBER_COLUMNS = [
     "aggregate_total", "number_of_bids", "amendment_no", "procurement_count",
 ]
 
-REQUIRED_COLUMNS = ["id", "vendor_name", "department", "contract_date", "total_value"]
+REQUIRED_COLUMNS = ["id", "procurement_id", "vendor_name", "department", "contract_date", "total_value"]
 
 VENDOR_SUFFIXES = r"(\s+(INCORPORATED|INC|LIMITED|LIMITEE|LTD|LTEE|CORPORATION|CORP|COMPANY|CO|LLC|LLP|ULC|LP))+$"
 
@@ -88,6 +88,15 @@ def clean_numbers(df):
         df[col] = pd.to_numeric(df[col], errors="coerce")
         after = df[col].notna().sum()
         print(f"{col}: {before - after:,} values couldn't be read as numbers")
+    return df
+
+
+# Rows with no procurement ID can't be linked to amendments, so each one
+# becomes its own contract, keyed by its reference number
+def fill_missing_ids(df):
+    missing = df["procurement_id"].isna()
+    print(f"procurement_id: {missing.sum():,} missing, filled with reference_number")
+    df.loc[missing, "procurement_id"] = df.loc[missing, "reference_number"]
     return df
 
 
@@ -157,6 +166,7 @@ if __name__ == "__main__":
     df = rename_columns(df)
     df = clean_dates(df)
     df = clean_numbers(df)
+    df = fill_missing_ids(df)
     contracts = latest_version(df)
     contracts = standardize_vendors(contracts)
     contracts = add_fiscal_year(contracts)

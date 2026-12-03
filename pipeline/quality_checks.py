@@ -1,5 +1,5 @@
 from clean import (load_data, drop_columns, rename_columns, clean_dates,
-                   clean_numbers, latest_version, standardize_vendors,
+                   clean_numbers, fill_missing_ids, latest_version, standardize_vendors,
                    add_fiscal_year, add_flags, split_rejects,
                    PATH, REQUIRED_COLUMNS)
 
@@ -45,6 +45,7 @@ if __name__ == "__main__":
     df = rename_columns(df)
     df = clean_dates(df)
     df = clean_numbers(df)
+    df = fill_missing_ids(df)
     contracts = latest_version(df)
     contracts = standardize_vendors(contracts)
     contracts = add_fiscal_year(contracts)
