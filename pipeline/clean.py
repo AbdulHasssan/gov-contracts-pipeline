@@ -1,17 +1,11 @@
 import pandas as pd
-path = "data/inbox/search_contracts_7b19d702b2d101ebe5dd56df8aedba34ca2b8cc5_en.csv"
 
-#Cleaning data
+# ---------- Settings ----------
+pd.set_option("display.float_format", "{:,.2f}".format)
+pd.set_option("display.max_columns", None)
+pd.set_option("display.width", 200)
 
-#Handling missing data
-def load_data(path):
-    df=pd.read_csv(path,low_memory=False)
-    df=df.replace("-",pd.NA)
-    return df
-
-
-
-#Removing empty columns
+PATH = "data/inbox/search_contracts_7b19d702b2d101ebe5dd56df8aedba34ca2b8cc5_en.csv"
 
 DROP_COLUMNS = [
     "Total Contract Value.1",
@@ -21,17 +15,6 @@ DROP_COLUMNS = [
     "Socio-Economic Indicator",
     "Agreement Type",
 ]
-
-def drop_columns(df):
-    df=df.drop(columns=DROP_COLUMNS)
-    return df
-
-#Renaming for database
-
-def rename_columns(df):
-    df.columns=(df.columns.str.lower().str.replace(r"[^a-z0-9]+", "_", regex=True).str.strip("_"))
-    df=df.rename(columns=RENAME_COLUMNS)
-    return df
 
 RENAME_COLUMNS = {
     "procurement_identification_number": "procurement_id",
@@ -51,23 +34,50 @@ RENAME_COLUMNS = {
     "organization": "department",
 }
 
-
-#Cleaning dates
 DATE_COLUMNS = ["contract_date", "start_date", "end_date"]
+
 NUMBER_COLUMNS = [
     "total_value", "original_value", "amendment_value",
     "aggregate_total", "number_of_bids", "amendment_no", "procurement_count",
 ]
 
+
+# Cleaning functions 
+
+# Read the CSV and turn '-' placeholders into real missing values
+def load_data(path):
+    df = pd.read_csv(path, na_values="-", low_memory=False)
+    return df
+
+
+# Remove columns that are empty or almost empty
+def drop_columns(df):
+    df = df.drop(columns=DROP_COLUMNS)
+    return df
+
+
+# Make column names snake_case, then shorten the long ones
+def rename_columns(df):
+    df.columns = (
+        df.columns.str.lower()
+        .str.replace(r"[^a-z0-9]+", "_", regex=True)
+        .str.strip("_")
+    )
+    df = df.rename(columns=RENAME_COLUMNS)
+    return df
+
+
+# Convert text dates to real dates; impossible dates become missing
 def clean_dates(df):
     for col in DATE_COLUMNS:
         df[col] = pd.to_datetime(df[col].str[:10], format="%Y-%m-%d", errors="coerce")
-
         bad = (df[col] < "1990-01-01") | (df[col] > "2050-12-31")
         print(f"{col}: {bad.sum():,} dates outside 1990-2050 set to missing")
         df.loc[bad, col] = pd.NaT
     return df
 
+
+# Convert number columns stored as text into real numbers
 def clean_numbers(df):
     for col in NUMBER_COLUMNS:
         before = df[col].notna().sum()
@@ -76,34 +86,31 @@ def clean_numbers(df):
         print(f"{col}: {before - after:,} values couldn't be read as numbers")
     return df
 
+
+# One row per contract: keep the highest amendment number
 def latest_version(df):
-    df = df.sort_values(["department", "procurement_id", "amendment_no"])
+    df = df.sort_values(
+        ["department", "procurement_id", "amendment_no", "reporting_period"],
+        kind="stable",
+    )
     contracts = df.drop_duplicates(subset=["department", "procurement_id"], keep="last")
     print(f"{len(df):,} rows -> {len(contracts):,} contracts")
     return contracts
 
-df=load_data(path)
-df=drop_columns(df)
-df=rename_columns(df)
-df=clean_dates(df)
-df = clean_numbers(df)
-print(df[NUMBER_COLUMNS].dtypes)
-print(df[NUMBER_COLUMNS].describe())
 
-pd.set_option("display.float_format", "{:,.2f}".format)
-pd.set_option("display.max_columns", None)
-pd.set_option("display.width", 200)
+if __name__ == "__main__":
+    df = load_data(PATH)
+    df = drop_columns(df)
+    df = rename_columns(df)
+    df = clean_dates(df)
+    df = clean_numbers(df)
+    contracts = latest_version(df)
 
-cols = ["vendor_name", "department", "contract_date", "total_value", "original_value", "amendment_value", "description"]
+    # Vendor name check 
+    print(f"Unique vendor names (raw): {contracts['vendor_name'].nunique():,}")
 
-print(f"Negative totals: {(df['total_value'] < 0).sum():,}")
-print(df[df["total_value"] < 0][cols].head(10))
+    simple = contracts["vendor_name"].str.upper().str.strip()
+    print(f"Unique after uppercase + trim: {simple.nunique():,}")
 
-print("\nTop 5 biggest contracts:")
-print(df.nlargest(5, "total_value")[cols])
-
-print(f"Duplicate ids: {df['id'].duplicated().sum():,}")
-
-contracts = latest_version(df)
-print(f"Spend, all rows:        ${df['total_value'].sum():,.0f}")
-print(f"Spend, latest versions: ${contracts['total_value'].sum():,.0f}")
+    print(contracts[contracts["vendor_name"].str.contains("IBM", case=False, na=False)]
+          ["vendor_name"].value_counts().head(15))
